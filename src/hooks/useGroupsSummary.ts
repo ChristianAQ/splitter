@@ -3,10 +3,15 @@ import { subscribeGroupExpenses } from "../services/expenses.service";
 import { subscribeGroupPayments } from "../services/payments.service";
 import { subscribeMembers } from "../services/groups.service";
 import { computeBalances } from "../domain/balances";
-import type { Group } from "../types";
+import { optimizeSettlement } from "../domain/settlement";
+import type { Group, GroupMember, SettlementTransfer } from "../types";
 
 export interface GroupSummary {
   balance: number;
+  /** The group's suggested payments to settle up (every one, mine or not). */
+  transfers: SettlementTransfer[];
+  /** Active members, for naming the people in `transfers`. */
+  members: GroupMember[];
 }
 
 /** Per-group "my balance" for dashboard/group-list cards. Runs one set of
@@ -22,21 +27,27 @@ export function useGroupsSummary(groups: Group[], uid: string | undefined) {
       return;
     }
 
-    const state: Record<string, { members: string[]; expenses: Parameters<typeof computeBalances>[1]; payments: Parameters<typeof computeBalances>[2] }> = {};
+    const state: Record<string, { members: GroupMember[]; expenses: Parameters<typeof computeBalances>[1]; payments: Parameters<typeof computeBalances>[2] }> = {};
 
     function recompute(groupId: string, currency: string) {
       const s = state[groupId];
       if (!s) return;
-      const balances = computeBalances(s.members, s.expenses, s.payments, currency);
+      const balances = computeBalances(
+        s.members.map((m) => m.uid),
+        s.expenses,
+        s.payments,
+        currency
+      );
       const mine = balances.find((b) => b.uid === uid);
-      setSummaries((prev) => ({ ...prev, [groupId]: { balance: mine?.net ?? 0 } }));
+      const transfers = optimizeSettlement(balances, currency);
+      setSummaries((prev) => ({ ...prev, [groupId]: { balance: mine?.net ?? 0, transfers, members: s.members } }));
     }
 
     const unsubs = groups.flatMap((group) => {
       state[group.id] = { members: [], expenses: [], payments: [] };
       return [
         subscribeMembers(group.id, (members) => {
-          state[group.id].members = members.filter((m) => m.active).map((m) => m.uid);
+          state[group.id].members = members.filter((m) => m.active);
           recompute(group.id, group.currency);
         }),
         subscribeGroupExpenses(group.id, (expenses) => {

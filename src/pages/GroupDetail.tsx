@@ -23,7 +23,6 @@ import {
   UserPlus,
   type LucideIcon,
 } from "lucide-react";
-import { groupIconComponent } from "../lib/groupIcons";
 import { TopBar } from "../components/layout/TopBar";
 import { PageContainer } from "../components/layout/PageContainer";
 import { StickySubnav } from "../components/layout/StickySubnav";
@@ -98,7 +97,6 @@ export function GroupDetail() {
   const isAdmin = group?.createdBy === user?.uid;
   const isArchived = Boolean(group?.archivedAt);
   const isArchivedForMe = Boolean(group && archivedForMeIds.has(group.id));
-  const GroupIcon = group ? groupIconComponent(group.icon) : null;
   const friendUids = useMemo(() => new Set(friends.map((f) => f.uid)), [friends]);
 
   async function handleAddFriend(member: GroupMember) {
@@ -443,30 +441,57 @@ export function GroupDetail() {
           </div>
         )}
 
-        {/* ---------------------------------------------- Where I stand */}
+        {/* ---------------------------------------------- Where I stand
+         * What matters in a group, and nothing else up here: how much I
+         * owe or am owed, to and by whom, and the button to settle it. */}
         <section className="hero-card mb-4 rounded-[28px] p-5">
-          <div className="flex items-center gap-3">
-            {GroupIcon && (
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px]" style={{ backgroundColor: `${group.color}26`, color: group.color }}>
-                <GroupIcon size={21} strokeWidth={1.9} />
-              </span>
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="block text-[13px] text-neutral-500 dark:text-neutral-400">{settled ? "Tu saldo" : myBalance > 0 ? "Te deben" : "Debes"}</span>
-              <span
-                className={`block text-[34px] font-semibold leading-tight tracking-[-0.035em] ${
-                  settled ? "" : myBalance > 0 ? "text-positive dark:text-positive-dark" : "text-negative dark:text-negative-dark"
-                }`}
-              >
-                {settled ? "Estás al día" : money(Math.abs(myBalance))}
-              </span>
-            </span>
-          </div>
-          <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-black/[0.07] pt-3.5 dark:border-white/10">
-            <HeroFigure label="Gastado" value={money(totalSpent)} />
-            <HeroFigure label="Gastos" value={String(expenses.length)} />
-            <HeroFigure label="Personas" value={String(activeMembers.length)} />
-          </dl>
+          <p className="text-[13px] text-neutral-500 dark:text-neutral-400">{settled ? "Tu saldo en el grupo" : myBalance > 0 ? "Te deben" : "Debes"}</p>
+          <p
+            className={`mt-0.5 text-[38px] font-semibold leading-none tracking-[-0.04em] tabular-nums ${
+              settled ? "" : myBalance > 0 ? "text-positive dark:text-positive-dark" : "text-negative dark:text-negative-dark"
+            }`}
+          >
+            {settled ? "Estás al día" : money(Math.abs(myBalance))}
+          </p>
+
+          {myTransfers.length > 0 ? (
+            <ul className="mt-4 flex flex-col gap-2">
+              {myTransfers.map((t, i) => {
+                const iPay = t.fromUid === user?.uid;
+                const other = membersById.get(iPay ? t.toUid : t.fromUid);
+                return (
+                  <li key={`${t.fromUid}-${t.toUid}-${i}`} className="flex items-center gap-3 rounded-[18px] bg-white/60 py-2.5 pl-2.5 pr-2.5 dark:bg-white/[0.07]">
+                    <Avatar name={other?.name ?? "?"} color={other?.color ?? "#9CA3AF"} photoUrl={other?.photoUrl} size="md" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-semibold">{other?.name ?? "Alguien"}</span>
+                      <span className="block truncate text-[13px] text-neutral-500 dark:text-neutral-400">
+                        {iPay ? "Le debes " : "Te debe "}
+                        <span className={`font-semibold tabular-nums ${iPay ? "text-negative dark:text-negative-dark" : "text-positive dark:text-positive-dark"}`}>{money(t.amount)}</span>
+                      </span>
+                    </span>
+                    {!isArchived && (
+                      <Button
+                        size="md"
+                        variant={iPay ? "primary" : "secondary"}
+                        className="!h-9 shrink-0 !px-3 text-[13px]"
+                        loading={settlingUp === t}
+                        disabled={settlingUp !== null}
+                        onClick={() => handleMarkPaid(t)}
+                        aria-label={iPay ? `Marcar como pagados ${money(t.amount)} a ${other?.name ?? "alguien"}` : `Marcar como cobrados ${money(t.amount)} de ${other?.name ?? "alguien"}`}
+                      >
+                        {settlingUp !== t && <Check size={15} strokeWidth={2.6} />}
+                        {iPay ? "Pagado" : "Cobrado"}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-2 text-[13px] text-neutral-500 dark:text-neutral-400">
+              {settlement.length === 0 ? "Nadie le debe nada a nadie." : "Tú no tienes nada pendiente; quedan cuentas entre otros."}
+            </p>
+          )}
         </section>
 
         <StickySubnav className="mb-3">
@@ -475,12 +500,6 @@ export function GroupDetail() {
 
         {tab === "resumen" && (
           <div className="flex flex-col gap-6">
-            {myTransfers.length > 0 && (
-              <Section title="Para quedar en paz">
-                <ul className={listClass}>{myTransfers.map(transferRow)}</ul>
-              </Section>
-            )}
-
             <Section
               title="Personas"
               action={
@@ -769,14 +788,5 @@ function Section({ title, action, children }: { title: string; action?: React.Re
       </div>
       {children}
     </section>
-  );
-}
-
-function HeroFigure({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">{label}</dt>
-      <dd className="mt-0.5 truncate text-[15px] font-semibold">{value}</dd>
-    </div>
   );
 }
